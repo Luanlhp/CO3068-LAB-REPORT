@@ -1,0 +1,6 @@
+cpu=11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz
+cores=12
+mpi=Open MPI 5.0.10
+input=radioactive_matrix.csv
+n=4000
+steps=100

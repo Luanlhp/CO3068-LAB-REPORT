@@ -1,0 +1,290 @@
+\documentclass[12pt,a4paper,twoside]{article}
+\usepackage[utf8]{vietnam}
+\usepackage[a4paper,left=25mm,right=25mm,top=35mm,bottom=28mm,headheight=34pt,headsep=8mm]{geometry}
+\usepackage{graphicx,tikz,fancyhdr,amsmath,array,longtable,xcolor,url}
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{listings,breakable}
+\usepackage[hidelinks]{hyperref}
+\definecolor{frameblue}{HTML}{0000B0}
+\definecolor{boxnavy}{HTML}{000050}
+\newtcblisting{codebox}{breakable,enhanced,colback=white,colframe=boxnavy,boxrule=0.8pt,arc=3mm,
+  listing only,left=2mm,right=2mm,
+  listing options={language=C++,basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,tabsize=4}}
+\newcommand{\school}{\ttfamily\small TRƯỜNG ĐẠI HỌC BÁCH KHOA\\KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH}
+\newcommand{\minilogo}{\raisebox{-2mm}{\includegraphics[height=9mm]{logo.png}}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[LE]{\minilogo\hspace{3mm}\shortstack[l]{\school}}
+\fancyhead[RO]{\shortstack[r]{\school}\hspace{3mm}\minilogo}
+\fancyfoot[C]{\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.3}
+\begin{document}
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay,x=0.22752mm,y=-0.22724mm,shift={(current page.north west)}]
+  \draw[frameblue,line width=2mm] (79,79) rectangle (845,1228);
+  \draw[blue,line width=0.3pt] (62,97) rectangle (862,1210);
+  \draw[blue,line width=0.3pt] (97,62) rectangle (827,1245);
+  \foreach \x/\y in {66/66,832/66,66/1215,832/1215} \draw[blue,line width=0.3pt] (\x,\y) rectangle +(26,26);
+\end{tikzpicture}\par
+\centering
+\vspace*{-8mm}
+ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH\\[3mm]
+TRƯỜNG ĐẠI HỌC BÁCH KHOA\\[3mm]
+KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH\\[14mm]
+\includegraphics[width=42mm]{logo.png}\\[14mm]
+{\Large\bfseries MÔN HỌC: TÍNH TOÁN SONG SONG (TN)\\[1mm](CO3068)\par}
+\vspace{8mm}\rule{0.9\textwidth}{0.4pt}\\[9mm]
+{\LARGE\bfseries Báo cáo lab 2}\\[7mm]
+\rule{0.9\textwidth}{0.4pt}\\[14mm]
+\hspace*{10mm}\begin{tabular}{r@{\hspace{4mm}}l}
+Giảng viên hướng dẫn: & Lê Quốc Huy\\
+Lớp: & L01\\
+Sinh viên: & Trần Ngọc Luân\\
+MSSV: & 2411980\\
+\end{tabular}
+\vfill
+THÁNG 12 NĂM 2026\par
+\vspace*{2mm}
+\end{titlepage}
+\setcounter{page}{2}
+\tableofcontents
+\newpage
+
+\section{Mô tả giải thuật}
+Bài toán mô phỏng sự lan truyền chất phóng xạ theo phương trình đối lưu -- khuếch tán -- phân rã
+\[ \frac{\partial C}{\partial t} + u\nabla C = D\nabla^2 C - (\lambda + k)C \]
+trên ma trận $4000 \times 4000$, với $D = 1000$, $k = 10^{-4}$, $\lambda = 3\cdot10^{-5}$, $u = (3.3;\,1.4)$ trong
+100 giây đầu. Đạo hàm đối lưu dùng sơ đồ upwind, Laplacian dùng sai phân 5 điểm, tích phân thời gian bằng Euler tường minh.
+Những điểm đề bài không nêu rõ được chọn như sau:
+\begin{itemize}
+\item Mỗi ô có diện tích 10 km$^2$ nên $dx = dy = \sqrt{10^7} \approx 3162.28$ m (coi $D$, $u$ theo đơn vị SI).
+\item $dt = 1$ s, tức 100 vòng lặp. Giới hạn ổn định của sơ đồ tường minh khoảng 496 s.
+\item Chỉ số cột tăng về phía Đông, chỉ số hàng tăng về phía Nam.
+\item Ngoài biên ma trận luôn bằng 0 (zero padding). Ô ``sạch'' là ô có giá trị đúng bằng 0.
+\end{itemize}
+
+\subsection{Sequential simulation}
+Chương trình dùng hai ma trận $(n+2)\times(n+2)$ cho bước hiện tại và bước kế tiếp. Viền ngoài luôn bằng 0 nên vòng
+lặp trong không cần kiểm tra biên. Mỗi bước, hàm \texttt{update\_row()} tính từng hàng, đếm số ô sạch rồi hoán đổi
+hai ma trận. Khối lượng tính toán là $\Theta(n^2 S)$ với $S$ là số bước.
+\begin{codebox}
+// Update `len` cells of one row. cur[-1] and cur[len] must be readable (halo).
+inline void update_row(const double* __restrict north, const double* __restrict cur,
+                       const double* __restrict south, double* __restrict out,
+                       int len, const Coef& c) {
+    for (int j = 0; j < len; ++j) {
+        const double v = cur[j], w = cur[j - 1], e = cur[j + 1], no = north[j], so = south[j];
+        const double adv = c.cx * (v - w) + c.cy * (v - no);              // upwind
+        const double lap = c.lx * (e - 2.0 * v + w) + c.ly * (so - 2.0 * v + no);
+        out[j] = v + c.dt * (c.D * lap - adv - c.decay * v);
+    }
+}
+
+double compute = 0;
+long long clean = count_block(cur);
+for (int step = 1; step <= p.steps; ++step) {
+    const double a = now();
+    update_region(cur, nxt, 0, n, 0, n, c);
+    clean = count_block(nxt);
+    cur.a.swap(nxt.a);
+    compute += now() - a;
+    if (!p.quiet) std::printf("step %3d  uncontaminated cells: %lld\n", step, clean);
+}
+\end{codebox}
+
+
+\subsection{Parallel simulation}
+Có ba phiên bản song song dùng MPI two-sided, ký hiệu Par1, Par2 và Par3. Cả ba đều phân phối ma trận bằng
+\texttt{MPI\_Scatterv}, thu kết quả bằng \texttt{MPI\_Gatherv} (bản ``v'' để xử lý được trường hợp $n$ không chia hết
+cho số process $p$) và đếm số ô sạch bằng \texttt{MPI\_Reduce}.
+
+\textbf{Par1 (\texttt{mpi\_blocking}): chia theo hàng, giao tiếp blocking.} Mỗi bước, mỗi process trao đổi một hàng biên
+với hai process lân cận bằng \texttt{MPI\_Send}/\texttt{MPI\_Recv}, tính khối của mình, gọi \texttt{MPI\_Barrier} và
+\texttt{MPI\_Reduce}; rank 0 phát tín hiệu dừng bằng \texttt{MPI\_Bcast}. Để tránh deadlock, rank chẵn gửi trước rồi
+nhận, rank lẻ nhận trước rồi gửi.
+\begin{codebox}
+// Even ranks send first, odd ranks receive first: no cyclic wait, so no deadlock.
+static void shift(const double* send, int dst, double* recv, int src, int n, int tag, int rank) {
+    if (rank % 2 == 0) {
+        MPI_Send(send, n, MPI_DOUBLE, dst, tag, MPI_COMM_WORLD);
+        MPI_Recv(recv, n, MPI_DOUBLE, src, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    } else {
+        MPI_Recv(recv, n, MPI_DOUBLE, src, tag, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Send(send, n, MPI_DOUBLE, dst, tag, MPI_COMM_WORLD);
+    }
+}
+
+int step = 0, stop = (p.steps == 0);
+while (!stop) {
+    shift(cur.row(0), up, cur.row(h), down, n, 0, rank);       // my top row goes north
+    shift(cur.row(h - 1), down, cur.row(-1), up, n, 1, rank);  // my bottom row goes south
+
+    const double a = MPI_Wtime();
+    update_region(cur, nxt, 0, h, 0, n, c);
+    local = count_block(nxt);
+    cur.a.swap(nxt.a);
+    compute += MPI_Wtime() - a;
+
+    MPI_Barrier(MPI_COMM_WORLD);
+    MPI_Reduce(&local, &clean, 1, MPI_LONG_LONG, MPI_SUM, 0, MPI_COMM_WORLD);
+    ++step;
+    if (rank == 0) {
+        if (!p.quiet) std::printf("step %3d  uncontaminated cells: %lld\n", step, clean);
+        stop = (step >= p.steps);
+    }
+    MPI_Bcast(&stop, 1, MPI_INT, 0, MPI_COMM_WORLD);
+}
+\end{codebox}
+
+
+\textbf{Par2 (\texttt{mpi\_nonblocking}): chia theo hàng, giao tiếp non-blocking.} Process gọi
+\texttt{MPI\_Irecv}/\texttt{MPI\_Isend}, tính các hàng bên trong (không cần dữ liệu biên) trong lúc dữ liệu đang truyền,
+sau đó \texttt{MPI\_Waitall} rồi tính hàng đầu và hàng cuối. Bỏ \texttt{MPI\_Barrier} vì phụ thuộc dữ liệu đã đồng bộ
+các process lân cận; số ô sạch của mọi bước được reduce một lần dưới dạng mảng.
+\begin{codebox}
+for (int step = 1; step <= p.steps; ++step) {
+    MPI_Request req[4];
+    MPI_Irecv(cur.row(-1), n, MPI_DOUBLE, up,   1, MPI_COMM_WORLD, &req[0]);
+    MPI_Irecv(cur.row(h),  n, MPI_DOUBLE, down, 0, MPI_COMM_WORLD, &req[1]);
+    MPI_Isend(cur.row(0),     n, MPI_DOUBLE, up,   0, MPI_COMM_WORLD, &req[2]);
+    MPI_Isend(cur.row(h - 1), n, MPI_DOUBLE, down, 1, MPI_COMM_WORLD, &req[3]);
+
+    double a = MPI_Wtime();
+    update_region(cur, nxt, 1, h - 1, 0, n, c);          // interior needs no halo
+    compute += MPI_Wtime() - a;
+
+    MPI_Waitall(4, req, MPI_STATUSES_IGNORE);
+
+    a = MPI_Wtime();
+    update_region(cur, nxt, 0, 1, 0, n, c);              // first row
+    if (h > 1) update_region(cur, nxt, h - 1, h, 0, n, c); // last row
+    local[step] = count_block(nxt);
+    cur.a.swap(nxt.a);
+    compute += MPI_Wtime() - a;
+}
+\end{codebox}
+
+
+\textbf{Par3 (\texttt{mpi\_2d}): chia khối 2 chiều.} Các process được xếp thành lưới bằng \texttt{MPI\_Cart\_create}.
+Mỗi khối trao đổi 2 hàng và 2 cột với 4 láng giềng; cột được mô tả bằng \texttt{MPI\_Type\_vector}. Stencil 5 điểm
+không cần trao đổi góc.
+\begin{codebox}
+MPI_Datatype column;
+MPI_Type_vector(h, 1, cur.stride, MPI_DOUBLE, &column);
+MPI_Type_commit(&column);
+
+double compute = 0;
+std::vector<long long> local(p.steps + 1), global(p.steps + 1);
+local[0] = count_block(cur);
+for (int step = 1; step <= p.steps; ++step) {
+    MPI_Request req[8];
+    MPI_Irecv(cur.row(-1),    w, MPI_DOUBLE, north, 1, cart, &req[0]);
+    MPI_Irecv(cur.row(h),     w, MPI_DOUBLE, south, 0, cart, &req[1]);
+    MPI_Irecv(cur.row(0) - 1, 1, column,     west,  3, cart, &req[2]);
+    MPI_Irecv(cur.row(0) + w, 1, column,     east,  2, cart, &req[3]);
+    MPI_Isend(cur.row(0),         w, MPI_DOUBLE, north, 0, cart, &req[4]);
+    MPI_Isend(cur.row(h - 1),     w, MPI_DOUBLE, south, 1, cart, &req[5]);
+    MPI_Isend(cur.row(0),         1, column,     west,  2, cart, &req[6]);
+    MPI_Isend(cur.row(0) + w - 1, 1, column,     east,  3, cart, &req[7]);
+
+    double a = MPI_Wtime();
+    update_region(cur, nxt, 1, h - 1, 1, w - 1, c);      // interior
+    compute += MPI_Wtime() - a;
+
+    MPI_Waitall(8, req, MPI_STATUSES_IGNORE);
+
+    a = MPI_Wtime();
+    update_region(cur, nxt, 0, 1, 0, w, c);              // top row
+    if (h > 1) update_region(cur, nxt, h - 1, h, 0, w, c); // bottom row
+    update_region(cur, nxt, 1, h - 1, 0, 1, c);          // left column
+    if (w > 1) update_region(cur, nxt, 1, h - 1, w - 1, w, c); // right column
+    local[step] = count_block(nxt);
+    cur.a.swap(nxt.a);
+    compute += MPI_Wtime() - a;
+}
+\end{codebox}
+
+
+\textbf{Về độ chính xác.} Giá trị mới chỉ phụ thuộc vào giá trị của bước trước. Cả bốn chương trình dùng chung một hàm
+tính, cùng thứ tự phép toán kiểu \texttt{double}, biên dịch với \texttt{-ffp-contract=off} và không dùng
+\texttt{-ffast-math}, nên kết quả trùng nhau từng bit.
+
+\subsection{Phân tích lý thuyết}
+Gọi $t_c$ là thời gian tính một ô, $t_s$ là độ trễ khởi tạo thông điệp, $t_w$ là thời gian truyền một byte. Khi đó
+$T_1 = n^2 S t_c$ và $T_p = T_1/p + S\,T_{step} + T_{dist}$.
+\begin{center}
+\begin{tabular}{|c|c|c|}\hline
+\textbf{Phiên bản} & \textbf{Chi phí trao đổi biên mỗi bước} & \textbf{Collective mỗi bước}\\ \hline
+Par1 & $\approx 4(t_s + 8n t_w)$ & Barrier, Reduce, Bcast\\ \hline
+Par2 & $\approx 2(t_s + 8n t_w)$, che một phần bởi tính toán & không\\ \hline
+Par3 & $\approx 4(t_s + 8n t_w/\sqrt{p})$, che một phần & không\\ \hline
+\end{tabular}
+\end{center}
+\begin{itemize}
+\item Par3 rẻ hơn Par2 khi $2t_s + 32 n t_w/\sqrt{p} < 16 n t_w$, chỉ có thể xảy ra khi $p > 4$. Với $p = 2$, lưới
+$2 \times 1$ chính là cách chia theo hàng.
+\item Để giữ hiệu suất của vòng lặp thời gian, chia 1 chiều cần khối lượng công việc tăng theo $p^2$, chia 2 chiều chỉ
+cần tăng theo $p$ (chưa kể độ trễ).
+\item Phân phối và thu ma trận qua rank 0 tốn $T_{dist} \approx 16 n^2 t_w$. Tỉ số $p\,T_{dist}/T_1 = 16 p t_w/(S t_c)$
+không phụ thuộc $n$, nên với chỉ 100 bước, đây là giới hạn chính của speedup trên mạng chậm.
+\end{itemize}
+Speedup dự đoán của Par2 với $t_c = 3.17$ ns lấy từ thời gian tính tuần tự đo được. Thông số mạng là giá trị điển hình
+được giả định (Ethernet: 50 $\mu$s, 8 ns/byte; InfiniBand: 2 $\mu$s, 0.1 ns/byte), \textbf{không phải số đo}.
+\begin{center}
+\begin{tabular}{|l|c|c|c|c|c|}\hline
+\textbf{Số process} & 2 & 4 & 8 & 16 & 32\\ \hline
+Ethernet 1 Gb & 1.40 & 1.77 & 2.04 & 2.21 & 2.30 \\ \hline
+InfiniBand & 1.99 & 3.94 & 7.71 & 14.83 & 27.51 \\ \hline
+\end{tabular}
+\end{center}
+
+\section{Kết quả mô phỏng và đánh giá}
+\subsection{Kết quả}
+Seq là thời gian chạy tuần tự; Par1, Par2, Par3 là thời gian của ba phiên bản song song (đơn vị: giây, gồm phân phối,
+vòng lặp và thu kết quả, không gồm đọc/ghi file). Cột Seq dùng chung 5 lần đo tuần tự cho mọi số process.
+Môi trường đo: 11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz, 12 nhân, một node; Open MPI 5.0.10. Dữ liệu: ma trận trong file \texttt{radioactive\_matrix.csv}, kích thước $4000 \times 4000$, 100 bước.
+\begin{longtable}{|c|c|c|c|c|c|}\hline
+\textbf{Số Process} & \textbf{Lần kiểm tra} & \textbf{Seq} & \textbf{Par1} & \textbf{Par2} & \textbf{Par3}\\ \hline
+\endhead
+ & 1 & 5.0212 & 5.4822 & 5.5027 & 5.5320 \\* \cline{2-6}
+ & 2 & 5.0668 & 5.3918 & 5.4514 & 5.3091 \\* \cline{2-6}
+1 & 3 & 4.9460 & 5.2609 & 5.2464 & 6.0712 \\* \cline{2-6}
+ & 4 & 5.1063 & 5.5305 & 5.2050 & 5.7799 \\* \cline{2-6}
+ & 5 & 5.2218 & 5.2722 & 5.2291 & 5.6301 \\* \cline{2-6}
+ & Trung Bình & 5.0724 & 5.3875 & 5.3269 & 5.6645 \\ \hline
+ & 1 & 5.0212 & 3.2665 & 3.0474 & 3.4322 \\* \cline{2-6}
+ & 2 & 5.0668 & 3.2687 & 2.9845 & 3.3019 \\* \cline{2-6}
+2 & 3 & 4.9460 & 3.0673 & 2.9717 & 3.4917 \\* \cline{2-6}
+ & 4 & 5.1063 & 3.1505 & 3.2755 & 3.0892 \\* \cline{2-6}
+ & 5 & 5.2218 & 3.1904 & 2.9473 & 2.8980 \\* \cline{2-6}
+ & Trung Bình & 5.0724 & 3.1887 & 3.0453 & 3.2426 \\ \hline
+ & 1 & 5.0212 & 2.3070 & 2.2801 & 2.5307 \\* \cline{2-6}
+ & 2 & 5.0668 & 2.1321 & 1.9038 & 2.4321 \\* \cline{2-6}
+4 & 3 & 4.9460 & 2.1810 & 2.0430 & 2.2074 \\* \cline{2-6}
+ & 4 & 5.1063 & 2.1458 & 2.0623 & 2.3007 \\* \cline{2-6}
+ & 5 & 5.2218 & 2.1601 & 2.0737 & 2.6942 \\* \cline{2-6}
+ & Trung Bình & 5.0724 & 2.1852 & 2.0726 & 2.4330 \\ \hline
+\end{longtable}
+Speedup $= T_{Seq}/T_p$ tính theo thời gian trung bình, trong ngoặc là hiệu suất (speedup$/p$):
+\begin{center}
+\begin{tabular}{|c|c|c|c|}\hline
+\textbf{Số Process} & \textbf{Par1} & \textbf{Par2} & \textbf{Par3}\\ \hline
+1 & 0.94 (94\%) & 0.95 (95\%) & 0.90 (90\%) \\ \hline
+2 & 1.59 (80\%) & 1.67 (83\%) & 1.56 (78\%) \\ \hline
+4 & 2.32 (58\%) & 2.45 (61\%) & 2.08 (52\%) \\ \hline
+\end{tabular}
+\end{center}
+
+\subsection{Đánh giá}
+So với chương trình tuần tự (trung bình 5.07 s), cấu hình song song nhanh nhất là Par2 với 4 process: 2.07 s, tức speedup khoảng 2.45.
+
+Thời gian trung bình của ba bản song song theo số process là 1 process: 5.46 s, 2 process: 3.16 s, 4 process: 2.23 s.
+
+Chênh lệch giữa bản nhanh nhất và chậm nhất trong ba bản song song: với 1 process là 338 ms; với 2 process là 197 ms; với 4 process là 360 ms. Khoảng thời gian các lần đo của chúng chồng lên nhau, nên chưa thể kết luận bản nào tốt hơn. Trên một máy, trao đổi biên chỉ là sao chép bộ nhớ vài chục kB mỗi bước, rất nhỏ so với việc cập nhật hàng triệu ô.
+
+Tất cả ma trận kết quả của các bản song song đều \textbf{trùng từng byte} với bản tuần tự (so bằng lệnh \texttt{cmp}), tức là không mất độ chính xác.
+
+\section{Link GitHub đến các file liên quan}
+\url{https://github.com/Luanlhp/CO3068-LAB-REPORT}
+\end{document}
