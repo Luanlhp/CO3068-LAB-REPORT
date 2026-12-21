@@ -1,0 +1,295 @@
+\documentclass[12pt,a4paper,twoside]{article}
+\usepackage[utf8]{vietnam}
+\usepackage[a4paper,left=25mm,right=25mm,top=35mm,bottom=28mm,headheight=34pt,headsep=8mm]{geometry}
+\usepackage{graphicx,tikz,fancyhdr,amsmath,array,longtable,xcolor,url}
+\usepackage[most]{tcolorbox}
+\tcbuselibrary{listings,breakable}
+\usepackage[hidelinks]{hyperref}
+\definecolor{frameblue}{HTML}{0000B0}
+\definecolor{boxnavy}{HTML}{000050}
+\newtcblisting{codebox}{breakable,enhanced,colback=white,colframe=boxnavy,boxrule=0.8pt,arc=3mm,
+  listing only,left=2mm,right=2mm,
+  listing options={language=C++,basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,
+  keepspaces=true,showstringspaces=false,tabsize=4}}
+\newcommand{\school}{\ttfamily\small TRƯỜNG ĐẠI HỌC BÁCH KHOA\\KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH}
+\newcommand{\minilogo}{\raisebox{-2mm}{\includegraphics[height=9mm]{logo.png}}}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[LE]{\minilogo\hspace{3mm}\shortstack[l]{\school}}
+\fancyhead[RO]{\shortstack[r]{\school}\hspace{3mm}\minilogo}
+\fancyfoot[C]{\thepage}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\renewcommand{\arraystretch}{1.3}
+\begin{document}
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay,x=0.22752mm,y=-0.22724mm,shift={(current page.north west)}]
+  \draw[frameblue,line width=2mm] (79,79) rectangle (845,1228);
+  \draw[blue,line width=0.3pt] (62,97) rectangle (862,1210);
+  \draw[blue,line width=0.3pt] (97,62) rectangle (827,1245);
+  \foreach \x/\y in {66/66,832/66,66/1215,832/1215} \draw[blue,line width=0.3pt] (\x,\y) rectangle +(26,26);
+\end{tikzpicture}\par
+\centering
+\vspace*{-8mm}
+ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH\\[3mm]
+TRƯỜNG ĐẠI HỌC BÁCH KHOA\\[3mm]
+KHOA KHOA HỌC VÀ KỸ THUẬT MÁY TÍNH\\[14mm]
+\includegraphics[width=42mm]{logo.png}\\[14mm]
+{\Large\bfseries MÔN HỌC: TÍNH TOÁN SONG SONG (TN)\\[1mm](CO3068)\par}
+\vspace{8mm}\rule{0.9\textwidth}{0.4pt}\\[9mm]
+{\LARGE\bfseries Báo cáo lab 1}\\[7mm]
+\rule{0.9\textwidth}{0.4pt}\\[14mm]
+\hspace*{10mm}\begin{tabular}{r@{\hspace{4mm}}l}
+Giảng viên hướng dẫn: & Lê Quốc Huy\\
+Lớp: & L01\\
+Sinh viên: & Trần Ngọc Luân\\
+MSSV: & 2411980\\
+\end{tabular}
+\vfill
+THÁNG 12 NĂM 2026\par
+\vspace*{2mm}
+\end{titlepage}
+\setcounter{page}{2}
+\tableofcontents
+\newpage
+
+\section{Mô tả giải thuật}
+Bài toán mô phỏng sự khuếch tán nhiệt bằng cách áp dụng lặp lại phép tích chập 2D với nhân
+$K = \begin{pmatrix}0.05 & 0.1 & 0.05\\ 0.1 & 0.4 & 0.1\\ 0.05 & 0.1 & 0.05\end{pmatrix}$ lên ma trận nhiệt độ
+$4000 \times 4000$ (kiểu \texttt{double}), stride bằng 1 và \emph{ma trận đầu ra có cùng kích thước ma trận đầu vào}.
+Ô nằm ngoài biên được thay bằng \texttt{PADDING\_VALUE} = 30. Kết quả của lần lặp này là đầu vào của lần lặp sau, tổng cộng
+100 lần lặp. Vì nhân đối xứng nên tích chập và tương quan (correlation) cho cùng kết quả.
+Dữ liệu: ma trận trong file \texttt{heat\_matrix.csv}.
+
+\subsection{Sequential convolution}
+Chương trình tuần tự gọi \texttt{compute\_cell()} cho từng ô. Với mỗi ô lân cận, hàm kiểm tra xem nó có nằm ngoài ma
+trận không; nếu có thì dùng \texttt{PADDING\_VALUE}. Sau mỗi lần lặp, hai ma trận (hiện tại và kế tiếp) được hoán đổi con trỏ,
+không sao chép dữ liệu. Chi phí là $\Theta(9 n^2 I)$ với $n$ là kích thước ma trận và $I$ là số lần lặp. Thời gian đo chỉ
+gồm các lần lặp, không gồm đọc file.
+\begin{codebox}
+// Every neighbour is tested against the border; outside cells read PADDING_VALUE.
+static inline double compute_cell(const double* A, int n, int row, int col) {
+    double sum = 0.0;
+    for (int i = 0; i < 3; ++i)
+        for (int j = 0; j < 3; ++j) {
+            const int r = row + i - 1, c = col + j - 1;
+            const double v = (r < 0 || r >= n || c < 0 || c >= n) ? PADDING_VALUE : A[(size_t)r * n + c];
+            sum += KERNEL[i][j] * v;
+        }
+    return sum;
+}
+
+static double run_seq(const double* in, double* out, Work& w, int n, int iters) {
+    double *cur = w.a.data(), *nxt = w.b.data();
+    std::memcpy(cur, in, (size_t)n * n * sizeof(double));
+    const double t0 = omp_get_wtime();
+    for (int it = 0; it < iters; ++it) {
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) nxt[(size_t)i * n + j] = compute_cell(cur, n, i, j);
+        std::swap(cur, nxt);
+    }
+    const double t = omp_get_wtime() - t0;
+    std::memcpy(out, cur, (size_t)n * n * sizeof(double));
+    return t;
+}
+\end{codebox}
+
+
+\subsection{Parallel convolution}
+Có ba phiên bản song song OpenMP. Cả ba tính cùng một công thức với cùng thứ tự cộng, và các ô trong một lần lặp độc lập
+với nhau (chỉ đọc ma trận cũ, ghi ma trận mới), nên không cần \texttt{atomic} hay \texttt{critical}; chỉ cần một rào cản
+(barrier) giữa hai lần lặp.
+
+\textbf{Par1.} Giữ nguyên \texttt{compute\_cell()} nhưng chia hai vòng lặp ngoài cùng bằng
+\texttt{collapse(2)} với \texttt{schedule(static)}. Mỗi lần lặp tạo một vùng song song mới.
+\begin{codebox}
+static double run_par1(const double* in, double* out, Work& w, int n, int iters) {
+    double *cur = w.a.data(), *nxt = w.b.data();
+    std::memcpy(cur, in, (size_t)n * n * sizeof(double));
+    const double t0 = omp_get_wtime();
+    for (int it = 0; it < iters; ++it) {
+#pragma omp parallel for schedule(static) collapse(2)
+        for (int i = 0; i < n; ++i)
+            for (int j = 0; j < n; ++j) nxt[(size_t)i * n + j] = compute_cell(cur, n, i, j);
+        std::swap(cur, nxt);
+    }
+    const double t = omp_get_wtime() - t0;
+    std::memcpy(out, cur, (size_t)n * n * sizeof(double));
+    return t;
+}
+\end{codebox}
+
+
+\textbf{Par2.} Ma trận được đặt trong mảng có viền 30 dày 1 ô, nên vòng lặp trong không cần kiểm tra biên và được vector
+hóa bằng \texttt{\#pragma omp simd}. Các hàng được chia đều theo \texttt{schedule(static)}. Chỉ có một vùng song song cho tất
+cả các lần lặp; \texttt{omp for} có barrier ngầm ở cuối mỗi lần lặp.
+\begin{codebox}
+static inline void conv_row(const double* __restrict up, double* __restrict out, int len, int S) {
+    const double* mid = up + S;
+    const double* dn = mid + S;
+#pragma omp simd
+    for (int j = 0; j < len; ++j)
+        out[j] = K00 * up[j] + K01 * up[j + 1] + K02 * up[j + 2]
+               + K10 * mid[j] + K11 * mid[j + 1] + K12 * mid[j + 2]
+               + K20 * dn[j] + K21 * dn[j + 1] + K22 * dn[j + 2];
+}
+
+static double run_par2(const double* in, double* out, Work& w, int n, int iters) {
+    const int S = n + 2;
+    to_padded(in, w.a.data(), n);
+    to_padded(in, w.b.data(), n);
+    const double t0 = omp_get_wtime();
+#pragma omp parallel
+    {
+        double *cur = w.a.data(), *nxt = w.b.data();
+        for (int it = 0; it < iters; ++it) {
+#pragma omp for schedule(static)
+            for (int i = 0; i < n; ++i)
+                conv_row(cur + (size_t)i * S, nxt + (size_t)(i + 1) * S + 1, n, S);
+            std::swap(cur, nxt);
+        }
+    }
+    const double t = omp_get_wtime() - t0;
+    from_padded((iters % 2) ? w.b.data() : w.a.data(), out, n);
+    return t;
+}
+\end{codebox}
+
+
+\textbf{Par3.} Giống Par2 về cách tính nhưng ma trận được chia thành các ô (tile) $16 \times 1024$ và phân phối bằng
+\texttt{schedule(dynamic)} với \texttt{collapse(2)}; thread nào xong trước sẽ lấy ô kế tiếp.
+\begin{codebox}
+static double run_par3(const double* in, double* out, Work& w, int n, int iters) {
+    const int S = n + 2;
+    to_padded(in, w.a.data(), n);
+    to_padded(in, w.b.data(), n);
+    const double t0 = omp_get_wtime();
+#pragma omp parallel
+    {
+        double *cur = w.a.data(), *nxt = w.b.data();
+        for (int it = 0; it < iters; ++it) {
+#pragma omp for schedule(dynamic) collapse(2)
+            for (int ti = 0; ti < n; ti += TILE_H)
+                for (int tj = 0; tj < n; tj += TILE_W) {
+                    const int i1 = std::min(ti + TILE_H, n), len = std::min(TILE_W, n - tj);
+                    for (int i = ti; i < i1; ++i)
+                        conv_row(cur + (size_t)i * S + tj, nxt + (size_t)(i + 1) * S + 1 + tj, len, S);
+                }
+            std::swap(cur, nxt);
+        }
+    }
+    const double t = omp_get_wtime() - t0;
+    from_padded((iters % 2) ? w.b.data() : w.a.data(), out, n);
+    return t;
+}
+\end{codebox}
+
+
+\textbf{Về độ chính xác.} Tổng 9 số hạng luôn được cộng theo cùng thứ tự, mã được biên dịch với \texttt{-ffp-contract=off} và
+không dùng \texttt{-ffast-math}, nên các bản song song cho kết quả giống hệt bản tuần tự từng bit.
+
+\subsection{Phân tích lý thuyết}
+Gọi $C = n^2$ là số ô ($C = 16{,}000{,}000$), $I$ là số lần lặp. Mỗi ô cần 9 phép nhân và 8 phép cộng, tức 17 phép tính dấu phẩy
+động, nên tổng khối lượng là $W = 17\,C\,I \approx 27.2$ GFLOP.
+\begin{itemize}
+\item \textbf{Bản tuần tự và Par1 (nhiều lệnh, tính toán là chủ đạo).} Mỗi ô lân cận cần khoảng 4 phép so sánh biên, 1 phép chọn và
+  tính chỉ số, nên số lệnh trên mỗi ô gấp nhiều lần số phép tính thật sự. Thời gian bị giới hạn bởi tốc độ lệnh của nhân
+  CPU, vì vậy có thể mở rộng gần tuyến tính theo số nhân vật lý: $T_p \approx T_1/p + I\cdot T_{sync}$, với $T_{sync}$ là
+  chi phí tạo vùng song song và barrier (cỡ vài chục $\mu$s, không đáng kể so với thời gian mỗi lần lặp).
+\item \textbf{Par2, Par3 (ít lệnh, băng thông bộ nhớ là chủ đạo).} Nếu các hàng lân cận được giữ trong cache thì mỗi ô chỉ cần
+  đọc 8 byte và ghi 8 byte (thêm 8 byte nếu cache phải nạp dòng trước khi ghi), tức 16--24 byte. Cường độ số học
+  khoảng $17/24 \approx 0.7$ đến $17/16 \approx 1.1$ FLOP/byte, thấp hơn nhiều so với mức cần để CPU chạy hết công suất tính.
+  Lưu lượng tối thiểu là $16\,C\,I \approx 25.6$ GB, nên thời gian không thể thấp hơn $T_{mem} \approx
+  25.6\,\text{GB}/B$ với $B$ là băng thông bộ nhớ hiệu dụng (ví dụ $B = 40$ GB/s cho $\approx 0.64$ s). Khi vài thread đã
+  dùng hết băng thông $B$ thì thêm thread không làm nhanh hơn; đây là lý do speedup của Par2, Par3 bão hòa.
+\item \textbf{Định luật Amdahl.} Phần tuần tự của chương trình nhỏ (chỉ có việc hoán đổi con trỏ). Giới hạn thực tế của speedup
+  không phải phần tuần tự mà là số nhân vật lý (với Par1) và băng thông bộ nhớ (với Par2, Par3). Các luồng
+  hyper-threading chia sẻ cùng một nhân nên không cho speedup gấp đôi.
+\item \textbf{Lịch phân chia.} Mọi hàng, mọi ô có khối lượng việc như nhau (không có nhánh phụ thuộc dữ liệu),
+  nên \texttt{static} không bị mất cân bằng và có chi phí lập lịch thấp nhất. \texttt{dynamic} (Par3) chỉ có lợi khi khối lượng
+  việc không đều; ở đây nó chỉ thêm chi phí lấy ô mới, bù lại ô nhỏ giúp dữ liệu vừa bộ nhớ đệm.
+\item \textbf{Hiệu ứng của \texttt{collapse(2)}.} Với 16 triệu phần tử, việc gộp vòng lặp không cải thiện cân bằng tải (đã đủ lớn
+  để chia $4000$ hàng cho vài chục thread) mà chỉ tăng chi phí tính lại chỉ số, như phân tích ở mục đánh giá.
+\end{itemize}
+
+\section{Kết quả mô phỏng và đánh giá}
+\subsection{Kết quả}
+Seq là thời gian chạy tuần tự; Par1, Par2, Par3 là thời gian của ba phiên bản song song (đơn vị: giây, cho 100 lần lặp trên
+ma trận $4000 \times 4000$, không gồm đọc file). Cột Seq dùng chung 5 lần đo tuần tự cho mọi số thread.
+Môi trường đo: 11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz, 12 luồng phần cứng; g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0, biên dịch với \texttt{-O3 -march=native -fopenmp}.
+\begin{longtable}{|c|c|c|c|c|c|}\hline
+\textbf{Số Thread} & \textbf{Lần kiểm tra} & \textbf{Seq} & \textbf{Par1} & \textbf{Par2} & \textbf{Par3}\\ \hline
+\endhead
+ & 1 & 10.1253 & 15.1414 & 2.4232 & 2.5773 \\* \cline{2-6}
+ & 2 & 9.9045 & 15.4351 & 2.3753 & 2.5065 \\* \cline{2-6}
+1 & 3 & 9.9319 & 15.5588 & 2.4575 & 2.5940 \\* \cline{2-6}
+ & 4 & 9.9085 & 15.5289 & 2.3955 & 2.5176 \\* \cline{2-6}
+ & 5 & 10.2445 & 16.3857 & 2.6586 & 2.7268 \\* \cline{2-6}
+ & Trung Bình & 10.0229 & 15.6100 & 2.4620 & 2.5844 \\ \hline
+ & 1 & 10.1253 & 8.6635 & 1.3744 & 1.4368 \\* \cline{2-6}
+ & 2 & 9.9045 & 8.5479 & 1.3515 & 1.5255 \\* \cline{2-6}
+2 & 3 & 9.9319 & 8.7163 & 1.3668 & 1.4653 \\* \cline{2-6}
+ & 4 & 9.9085 & 8.5065 & 1.3898 & 1.5374 \\* \cline{2-6}
+ & 5 & 10.2445 & 9.2937 & 1.6406 & 1.6242 \\* \cline{2-6}
+ & Trung Bình & 10.0229 & 8.7456 & 1.4246 & 1.5178 \\ \hline
+ & 1 & 10.1253 & 5.3960 & 1.1848 & 1.1613 \\* \cline{2-6}
+ & 2 & 9.9045 & 5.4525 & 1.1525 & 1.1833 \\* \cline{2-6}
+4 & 3 & 9.9319 & 5.5601 & 1.1989 & 1.1604 \\* \cline{2-6}
+ & 4 & 9.9085 & 5.3748 & 1.2011 & 1.1589 \\* \cline{2-6}
+ & 5 & 10.2445 & 5.9018 & 1.1785 & 1.1813 \\* \cline{2-6}
+ & Trung Bình & 10.0229 & 5.5370 & 1.1832 & 1.1690 \\ \hline
+ & 1 & 10.1253 & 3.3841 & 1.1335 & 1.1916 \\* \cline{2-6}
+ & 2 & 9.9045 & 3.4221 & 1.1441 & 1.1768 \\* \cline{2-6}
+8 & 3 & 9.9319 & 3.4341 & 1.1648 & 1.2375 \\* \cline{2-6}
+ & 4 & 9.9085 & 3.4047 & 1.1430 & 1.2226 \\* \cline{2-6}
+ & 5 & 10.2445 & 3.4492 & 1.1932 & 1.2079 \\* \cline{2-6}
+ & Trung Bình & 10.0229 & 3.4188 & 1.1557 & 1.2073 \\ \hline
+ & 1 & 10.1253 & 2.9407 & 1.2694 & 1.4057 \\* \cline{2-6}
+ & 2 & 9.9045 & 2.6822 & 1.2891 & 1.4221 \\* \cline{2-6}
+12 & 3 & 9.9319 & 2.7176 & 1.3226 & 1.3634 \\* \cline{2-6}
+ & 4 & 9.9085 & 2.9504 & 1.2663 & 1.3731 \\* \cline{2-6}
+ & 5 & 10.2445 & 3.0300 & 1.5102 & 1.4253 \\* \cline{2-6}
+ & Trung Bình & 10.0229 & 2.8642 & 1.3315 & 1.3979 \\ \hline
+\end{longtable}
+Speedup $= T_{Seq}/T_p$ theo thời gian trung bình, trong ngoặc là hiệu suất (speedup$/p$):
+\begin{center}
+\begin{tabular}{|c|c|c|c|}\hline
+\textbf{Số Thread} & \textbf{Par1} & \textbf{Par2} & \textbf{Par3}\\ \hline
+1 & 0.64 (64\%) & 4.07 (407\%) & 3.88 (388\%) \\ \hline
+2 & 1.15 (57\%) & 7.04 (352\%) & 6.60 (330\%) \\ \hline
+4 & 1.81 (45\%) & 8.47 (212\%) & 8.57 (214\%) \\ \hline
+8 & 2.93 (37\%) & 8.67 (108\%) & 8.30 (104\%) \\ \hline
+12 & 3.50 (29\%) & 7.53 (63\%) & 7.17 (60\%) \\ \hline
+\end{tabular}
+\end{center}
+Hệ số ``scale'' $= T_{(1\ thread)}/T_{p}$ của chính từng phiên bản (cho biết khả năng mở rộng theo số thread, tách khỏi phần
+tối ưu thuật toán):
+\begin{center}
+\begin{tabular}{|c|c|c|c|}\hline
+\textbf{Số Thread} & \textbf{Par1} & \textbf{Par2} & \textbf{Par3}\\ \hline
+1 & 1.00 & 1.00 & 1.00 \\ \hline
+2 & 1.78 & 1.73 & 1.70 \\ \hline
+4 & 2.82 & 2.08 & 2.21 \\ \hline
+8 & 4.57 & 2.13 & 2.14 \\ \hline
+12 & 5.45 & 1.85 & 1.85 \\ \hline
+\end{tabular}
+\end{center}
+
+\subsection{Đánh giá}
+Chương trình tuần tự mất trung bình 10.02 s cho 100 lần lặp. Cấu hình song song nhanh nhất là Par2 với 8 thread: 1.16 s, tức speedup 8.67 so với bản tuần tự.
+
+Với 1 thread, Par1 (15.61 s) chậm hơn bản tuần tự (10.02 s). Nguyên nhân nhiều khả năng là mệnh đề \texttt{collapse(2)} biến hai vòng lặp thành một vòng lặp phẳng và phải tính lại chỉ số $i$, $j$ bằng phép chia và lấy dư ở mỗi vòng, đồng thời làm trình biên dịch khó tối ưu vòng lặp trong. Par1 chỉ có lợi khi số thread đủ lớn để bù chi phí này.
+
+Par1 giữ nguyên thuật toán nên tính toán là chủ đạo và nó mở rộng tốt theo số thread: từ 1 lên 12 thread thời gian giảm 5.45 lần.
+
+Par2 và Par3 loại bỏ các phép kiểm tra biên (dùng viền 30 có sẵn) và cho phép SIMD. Chỉ với 1 thread, Par2 đã nhanh hơn bản tuần tự 4.07 lần, nghĩa là một phần speedup của Par2, Par3 đến từ tối ưu thuật toán chứ không chỉ từ song song hóa. Để so sánh công bằng giữa các thread, cột ``scale'' bên dưới lấy mỗi phiên bản chia cho chính nó ở số thread nhỏ nhất.
+
+Từ 8 lên 12 thread, Par2 và Par3 gần như không nhanh thêm. Mỗi lần lặp chỉ thực hiện khoảng 17 phép tính dấu phẩy động cho mỗi 16--24 byte bộ nhớ truyền qua, nên chương trình bị giới hạn bởi băng thông bộ nhớ (memory-bound) chứ không phải bởi số nhân, phù hợp với phân tích lý thuyết ở mục 1.3.
+
+Giữa Par2 (chia theo hàng, lịch static) và Par3 (chia theo ô, lịch dynamic), khoảng thời gian của các lần đo ở mọi số thread đều chồng lên nhau, nên chưa thể kết luận bản nào tốt hơn.
+
+Máy đo có 12 luồng phần cứng. Cột Seq dùng chung 5 lần đo tuần tự cho mọi số thread, nên thời gian dao động giữa các lần đo ảnh hưởng đến speedup một cách đáng kể (xem khoảng min/max trong bảng).
+
+Tất cả ma trận kết quả của các bản song song đều \textbf{trùng từng bit} với bản tuần tự (so bằng \texttt{memcmp} sau mỗi lần chạy), nên không mất độ chính xác.
+
+\section{Link GitHub đến các file liên quan}
+\url{https://github.com/Luanlhp/CO3068-LAB-REPORT}
+\end{document}

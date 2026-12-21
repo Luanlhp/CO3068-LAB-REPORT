@@ -1,0 +1,7 @@
+cpu=11th Gen Intel(R) Core(TM) i5-11400H @ 2.70GHz
+cores=12
+compiler=g++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+input=heat_matrix.csv
+n=4000
+iters=100
+threads=1,2,4,8,12
