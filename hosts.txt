@@ -1,0 +1,4 @@
+# Edit with the IP/hostname of your machines and number of slots (CPUs)
+10.1.11.1 slots=4
+10.1.11.2 slots=4
+10.1.11.3 slots=8
